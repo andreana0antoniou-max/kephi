@@ -6,6 +6,8 @@ import MessageThread from "@/components/MessageThread";
 import ParentNoteForm from "@/components/ParentNoteForm";
 import BookingOfferPanel from "@/components/BookingOfferPanel";
 import ReviewForm from "@/components/ReviewForm";
+import SetPriceForm from "@/components/SetPriceForm";
+import PaymentPanel from "@/components/PaymentPanel";
 
 export default async function BookingPage({
   params,
@@ -87,6 +89,40 @@ export default async function BookingPage({
         bookingEventDate={booking.event_date}
         unavailableDates={(unavailable ?? []).map((u) => u.date)}
       />
+
+      {isBooked && isEntertainer && (
+        <>
+          <SetPriceForm bookingRequestId={booking.id} currentAmount={booking.payment_amount} />
+          {booking.payment_status === "paid" && (
+            <p className="text-sm text-teal font-semibold mb-4">
+              ✓ Parent has paid £{booking.payment_amount}. You'll be paid out
+              after the event.
+            </p>
+          )}
+          {booking.payment_status === "paid_out" && (
+            <p className="text-sm text-teal font-semibold mb-4">
+              ✓ Paid out — this booking is fully settled.
+            </p>
+          )}
+        </>
+      )}
+
+      {isBooked && isParent && booking.payment_amount && (
+        <PaymentPanel
+          bookingRequestId={booking.id}
+          paymentAmount={booking.payment_amount}
+          paymentStatus={booking.payment_status}
+        />
+      )}
+
+      {isBooked && isParent && !booking.payment_amount && (
+        <div className="bg-white rounded-kephi card-shadow p-5 mb-4">
+          <p className="text-sm text-ink/60">
+            Waiting for the entertainer to confirm the price for this
+            booking — you'll be able to pay here once they have.
+          </p>
+        </div>
+      )}
 
       <MessageThread bookingRequestId={booking.id} />
 

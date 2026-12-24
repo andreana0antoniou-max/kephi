@@ -1,5 +1,65 @@
 # Kephi — starter codebase
 
+## Update: payments
+
+This is the big one — real money now moves through Stripe (in test mode
+for now). Three new secret keys, one new Stripe dashboard step, and a
+migration.
+
+**1. Run the migration** — `supabase/migration_008_payments.sql`.
+
+**2. Add three new values to `.env.local` and Vercel:**
+
+```
+STRIPE_SECRET_KEY=sk_test_your_real_key
+STRIPE_WEBHOOK_SECRET=whsec_your_real_secret
+ADMIN_EMAIL=whichever-email-you-log-into-kephi-with
+```
+
+- `STRIPE_SECRET_KEY` — from Stripe → Developers → API keys (the one
+  starting `sk_test_`, not the publishable one).
+- `ADMIN_EMAIL` — the exact email of the Kephi account *you* use to log
+  in. This is what unlocks the `/admin/payments` page for you and no one
+  else.
+- `STRIPE_WEBHOOK_SECRET` — you don't have this yet; it comes from step 3.
+
+**3. Set up the Stripe webhook** (this is new — a step we haven't done
+before):
+- In Stripe's dashboard: **Developers → Webhooks → Add endpoint**.
+- Endpoint URL: `https://kephi.uk/api/webhooks/stripe`
+- Select the event: `checkout.session.completed`
+- Save it, then Stripe will show you a **Signing secret** starting
+  `whsec_...` — that's the value for `STRIPE_WEBHOOK_SECRET` above. Add it
+  to `.env.local` and Vercel, then you're done with this step.
+
+**4. Push the code.**
+
+**How it actually works:**
+- Once a date is confirmed in a booking's chat, the entertainer sets the
+  agreed price.
+- The parent gets a "Pay £X to confirm your booking" button — this goes
+  through Stripe Checkout (a hosted payment page, so card details never
+  touch Kephi's own code).
+- Once paid, Kephi's database confirms it via a **webhook** — this is
+  important: the confirmation comes from Stripe's server talking directly
+  to Kephi's server, not from the browser redirect. That's deliberate — a
+  browser redirect alone can be faked or interrupted; the webhook can't be.
+- Money sits in your Stripe account. There's no automatic payout to
+  entertainers — you pay them yourself (bank transfer, however you like),
+  then go to **kephi.uk/admin/payments** and mark that booking as "paid
+  out." That page is only visible to whichever account matches
+  `ADMIN_EMAIL`.
+
+**Test it safely:** you're in Stripe's test mode, so use a fake test card
+— `4242 4242 4242 4242`, any future expiry date, any 3-digit CVC. No real
+money moves. When you're ready to accept real payments, that's the
+"activate your account" step in Stripe (business verification) — a
+separate, later decision.
+
+**Not built yet, on purpose:** cancellation policies and partial refunds
+(the Rover/Airbnb-style tiers we discussed) — this is a real next step, but
+deserves its own focused round rather than being bolted onto this one.
+
 ## Update: fixed the burst-notification limitation
 
 Run `supabase/migration_007_notification_throttle.sql` and push. No new

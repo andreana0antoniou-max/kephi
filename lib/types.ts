@@ -24,6 +24,10 @@ export type BookingRequest = {
   event_date: string | null;
   message: string | null;
   status: "new" | "replied" | "booked" | "declined";
+  payment_amount: number | null;
+  payment_status: "unpaid" | "pending" | "paid" | "paid_out";
+  stripe_checkout_session_id: string | null;
+  stripe_payment_intent_id: string | null;
   created_at: string;
 };
 

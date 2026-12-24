@@ -366,3 +366,10 @@ create table if not exists notification_log (
 
 alter table notification_log enable row level security;
 -- Deliberately no policies — only the server-side admin client touches this.
+
+-- 14. Payments (hold-and-pay-out-yourself, no Stripe Connect) -------------
+alter table booking_requests
+  add column if not exists payment_amount numeric,
+  add column if not exists payment_status text not null default 'unpaid',
+  add column if not exists stripe_checkout_session_id text,
+  add column if not exists stripe_payment_intent_id text;
