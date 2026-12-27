@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getUnreadBookingIds } from "@/lib/unread";
 import { BookingRequest } from "@/lib/types";
+import { groupByCounterpart } from "@/lib/threads";
 
 export default async function RequestsPage() {
   const supabase = await createClient();
@@ -24,6 +25,9 @@ export default async function RequestsPage() {
     (requests ?? []).map((r) => r.id)
   );
 
+  // One row per parent, however many requests they have sent you.
+  const groups = groupByCounterpart((requests ?? []) as BookingRequest[], "parent_id");
+
   return (
     <div className="max-w-2xl mx-auto px-5 py-12">
       <h1 className="font-heading font-semibold text-2xl text-ink mb-1">
@@ -35,18 +39,21 @@ export default async function RequestsPage() {
         of the conversation.
       </p>
 
-      {requests && requests.length > 0 ? (
+      {groups.length > 0 ? (
         <div className="space-y-4">
-          {requests.map((r: BookingRequest) => (
+          {groups.map((g) => {
+            const r = g.latest;
+            const hasUnread = g.bookings.some((b) => unread.has(b.id));
+            return (
             <Link
-              key={r.id}
+              key={g.counterpartId}
               href={`/bookings/${r.id}`}
               className="block bg-white rounded-kephi card-shadow p-5 hover:-translate-y-0.5 transition-transform"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-heading font-semibold text-ink flex items-center gap-2">
                   {r.parent_name}
-                  {unread.has(r.id) && (
+                  {hasUnread && (
                     <span className="w-2 h-2 rounded-full bg-tangerine" />
                   )}
                 </h3>
@@ -56,7 +63,7 @@ export default async function RequestsPage() {
               </div>
               {r.event_date && (
                 <p className="text-sm text-ink/60 mt-1">
-                  Event date: {r.event_date}
+                  Latest event date: {r.event_date}
                 </p>
               )}
               {r.message && (
@@ -65,10 +72,12 @@ export default async function RequestsPage() {
                 </p>
               )}
               <p className="text-tangerine text-sm font-semibold mt-3">
-                Open conversation &rarr;
+                Open conversation
+                {g.bookings.length > 1 ? ` · ${g.bookings.length} requests` : ""} &rarr;
               </p>
             </Link>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <p className="text-ink/60">No booking requests yet.</p>

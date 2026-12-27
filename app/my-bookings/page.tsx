@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { getUnreadBookingIds } from "@/lib/unread";
+import { groupByCounterpart } from "@/lib/threads";
 
 export default async function MyBookingsPage() {
   const supabase = await createClient();
@@ -24,6 +25,9 @@ export default async function MyBookingsPage() {
     (bookings ?? []).map((b) => b.id)
   );
 
+  // One row per entertainer, however many times you've booked them.
+  const groups = groupByCounterpart(bookings ?? [], "entertainer_id");
+
   return (
     <div className="max-w-2xl mx-auto px-5 py-12">
       <h1 className="font-heading font-semibold text-2xl text-ink mb-1">
@@ -33,11 +37,14 @@ export default async function MyBookingsPage() {
         Entertainers you've reached out to, and your conversations with them.
       </p>
 
-      {bookings && bookings.length > 0 ? (
+      {groups.length > 0 ? (
         <div className="space-y-3">
-          {bookings.map((b) => (
+          {groups.map((g) => {
+            const b = g.latest;
+            const hasUnread = g.bookings.some((x) => unread.has(x.id));
+            return (
             <Link
-              key={b.id}
+              key={g.counterpartId}
               href={`/bookings/${b.id}`}
               className="flex items-center gap-4 bg-white rounded-kephi card-shadow p-5 hover:-translate-y-0.5 transition-transform"
             >
@@ -60,7 +67,7 @@ export default async function MyBookingsPage() {
                 <div className="flex items-center justify-between">
                   <h3 className="font-heading font-semibold text-ink flex items-center gap-2">
                     {b.entertainers?.business_name ?? "Entertainer"}
-                    {unread.has(b.id) && (
+                    {hasUnread && (
                       <span className="w-2 h-2 rounded-full bg-tangerine" />
                     )}
                   </h3>
@@ -71,10 +78,12 @@ export default async function MyBookingsPage() {
                 <p className="text-sm text-ink/60 mt-1">
                   {b.entertainers?.town}
                   {b.event_date ? ` · Event date: ${b.event_date}` : ""}
+                  {g.bookings.length > 1 ? ` · ${g.bookings.length} bookings` : ""}
                 </p>
               </div>
             </Link>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <p className="text-ink/60">

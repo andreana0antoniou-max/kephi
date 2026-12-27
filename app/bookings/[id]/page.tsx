@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import MessageThread from "@/components/MessageThread";
+import MessageThread, { ThreadBooking } from "@/components/MessageThread";
 import ParentNoteForm from "@/components/ParentNoteForm";
 import BookingOfferPanel from "@/components/BookingOfferPanel";
 import ReviewForm from "@/components/ReviewForm";
@@ -47,6 +47,16 @@ export default async function BookingPage({
     .select("*")
     .eq("booking_request_id", booking.id)
     .maybeSingle();
+
+  // Every booking between this same parent and entertainer shares one chat.
+  const { data: pairBookings } = await supabase
+    .from("booking_requests")
+    .select("id, created_at, event_date, message, status, parent_id, parent_name")
+    .eq("parent_id", booking.parent_id)
+    .eq("entertainer_id", booking.entertainer_id)
+    .order("created_at", { ascending: true });
+
+  const threadBookings: ThreadBooking[] = pairBookings ?? [];
 
   const otherPartyName = isParent
     ? booking.entertainers?.business_name ?? "the entertainer"
@@ -124,7 +134,7 @@ export default async function BookingPage({
         </div>
       )}
 
-      <MessageThread bookingRequestId={booking.id} />
+      <MessageThread currentBookingId={booking.id} bookings={threadBookings} />
 
       {/* Notes and reviews only unlock once a date's actually confirmed —
           stops anyone leaving feedback without a real booking behind it. */}

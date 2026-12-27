@@ -67,8 +67,19 @@ async function notifyOtherParty(bookingRequestId: string, senderId: string) {
   const notifyMessages = recipient.user.user_metadata?.notify_messages;
   if (notifyMessages === false) return; // default is on unless explicitly turned off
 
+  // The chat is shared across all of this pair's bookings, so throttle on
+  // the pair (keyed by their oldest booking) rather than on one booking.
+  const { data: pairBookings } = await admin
+    .from("booking_requests")
+    .select("id")
+    .eq("parent_id", booking.parent_id)
+    .eq("entertainer_id", booking.entertainer_id)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  const throttleSubjectId = pairBookings?.[0]?.id ?? bookingRequestId;
+
   const shouldSend = await shouldSendNotification(admin, {
-    subjectId: bookingRequestId,
+    subjectId: throttleSubjectId,
     recipientId,
     kind: "message",
   });
