@@ -9,6 +9,21 @@ import ReviewForm from "@/components/ReviewForm";
 import SetPriceForm from "@/components/SetPriceForm";
 import PaymentPanel from "@/components/PaymentPanel";
 
+
+function formatDate(date: string | null) {
+  if (!date) return "No date yet";
+  const d = new Date(`${date}T00:00:00`);
+  if (isNaN(d.getTime())) return date;
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+const statusStyles: Record<string, string> = {
+  new: "bg-tangerine/10 text-tangerine",
+  replied: "bg-plum/10 text-plum",
+  booked: "bg-teal/10 text-teal",
+  declined: "bg-ink/10 text-ink/60",
+};
+
 export default async function BookingPage({
   params,
 }: {
@@ -90,6 +105,61 @@ export default async function BookingPage({
             {otherPartyName}
           </h1>
         </div>
+      </div>
+
+      {/* Which booking am I looking at? The chat below is shared across every
+          booking with this person, so this block is what changes when you
+          switch bookings. */}
+      {threadBookings.length > 1 && (
+        <div className="mb-4">
+          <p className="text-xs font-bold uppercase tracking-wide text-ink/50 mb-2">
+            Your bookings with {otherPartyName}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {[...threadBookings].reverse().map((b) => (
+              <Link
+                key={b.id}
+                href={`/bookings/${b.id}`}
+                className={`rounded-full px-4 py-2 text-sm font-semibold border transition-colors ${
+                  b.id === booking.id
+                    ? "bg-ink text-cream border-ink"
+                    : "bg-white text-ink border-ink/10 hover:border-tangerine"
+                }`}
+              >
+                {formatDate(b.event_date)}
+                <span className="ml-2 text-xs font-bold capitalize opacity-70">{b.status}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white rounded-kephi card-shadow p-5 mb-4 border-l-4 border-tangerine">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs font-bold uppercase tracking-wide text-ink/50">This booking</p>
+          <span
+            className={`text-xs font-bold px-2.5 py-1 rounded-full capitalize ${
+              statusStyles[booking.status] ?? "bg-ink/10 text-ink/60"
+            }`}
+          >
+            {booking.status}
+          </span>
+        </div>
+        <p className="font-heading font-semibold text-xl text-ink mt-1">
+          {formatDate(booking.event_date)}
+        </p>
+        {booking.message && (
+          <p className="text-ink/70 mt-2 whitespace-pre-line">{booking.message}</p>
+        )}
+        <p className="text-xs text-ink/40 mt-3">
+          Requested{" "}
+          {new Date(booking.created_at).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })}
+          {booking.payment_amount ? ` · £${booking.payment_amount} · ${booking.payment_status}` : ""}
+        </p>
       </div>
 
       <BookingOfferPanel
