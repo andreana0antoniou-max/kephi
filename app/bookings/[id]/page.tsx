@@ -2,7 +2,18 @@ import { createClient } from "@/lib/supabase/server";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import MessageThread, { ThreadBooking } from "@/components/MessageThread";
+import MessageThread from "@/components/MessageThread";
+import BookingSwitcher from "@/components/BookingSwitcher";
+import DeleteBookingButton from "@/components/DeleteBookingButton";
+import { ThreadBooking } from "@/lib/threads";
+import {
+  canDeleteBooking,
+  getHiddenBookingIds,
+  isPastDate,
+  pickFeatured,
+  sortForSwitcher,
+  todayInLondon,
+} from "@/lib/bookingRules";
 import ParentNoteForm from "@/components/ParentNoteForm";
 import BookingOfferPanel from "@/components/BookingOfferPanel";
 import ReviewForm from "@/components/ReviewForm";
@@ -66,12 +77,53 @@ export default async function BookingPage({
   // Every booking between this same parent and entertainer shares one chat.
   const { data: pairBookings } = await supabase
     .from("booking_requests")
-    .select("id, created_at, event_date, message, status, parent_id, parent_name")
+    .select(
+      "id, created_at, event_date, message, status, parent_id, parent_name, payment_status"
+    )
     .eq("parent_id", booking.parent_id)
     .eq("entertainer_id", booking.entertainer_id)
     .order("created_at", { ascending: true });
 
-  const threadBookings: ThreadBooking[] = pairBookings ?? [];
+  const allPairBookings = pairBookings ?? [];
+  const allBookingIds = allPairBookings.map((b) => b.id);
+
+  // Bookings this person has deleted for themselves are hidden from them only.
+  const hiddenIds = await getHiddenBookingIds(supabase, user.id);
+  const visibleRows = allPairBookings.filter((b) => !hiddenIds.has(b.id));
+
+  // A date the other person proposed that is still waiting for a reply.
+  const { data: pendingOffers } = await supabase
+    .from("booking_offers")
+    .select("booking_request_id, proposed_date, proposed_by, created_at")
+    .in("booking_request_id", allBookingIds)
+    .eq("status", "pending")
+    .neq("proposed_by", user.id)
+    .order("created_at", { ascending: false });
+
+  const proposalByBooking = new Map<string, string>();
+  (pendingOffers ?? []).forEach((o) => {
+    if (!proposalByBooking.has(o.booking_request_id)) {
+      proposalByBooking.set(o.booking_request_id, o.proposed_date);
+    }
+  });
+
+  const today = todayInLondon();
+  const threadBookings: ThreadBooking[] = visibleRows.map((b) => ({
+    ...b,
+    isPast: isPastDate(b.event_date, today),
+    deletable: canDeleteBooking(b, today),
+    proposedDate: proposalByBooking.get(b.id) ?? null,
+  }));
+
+  // If they deleted this booking, send them to one they can still see.
+  if (hiddenIds.has(booking.id)) {
+    const fallback = pickFeatured(threadBookings);
+    redirect(fallback ? `/bookings/${fallback.id}` : isParent ? "/my-bookings" : "/dashboard/requests");
+  }
+
+  const sortedBookings = sortForSwitcher(threadBookings);
+  const featured = pickFeatured(threadBookings);
+  const currentBooking = threadBookings.find((b) => b.id === booking.id)!;
 
   const otherPartyName = isParent
     ? booking.entertainers?.business_name ?? "the entertainer"
@@ -107,34 +159,24 @@ export default async function BookingPage({
         </div>
       </div>
 
-      {/* Which booking am I looking at? The chat below is shared across every
-          booking with this person, so this block is what changes when you
-          switch bookings. */}
       {threadBookings.length > 1 && (
-        <div className="mb-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-ink/50 mb-2">
-            Your bookings with {otherPartyName}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {[...threadBookings].reverse().map((b) => (
-              <Link
-                key={b.id}
-                href={`/bookings/${b.id}`}
-                className={`rounded-full px-4 py-2 text-sm font-semibold border transition-colors ${
-                  b.id === booking.id
-                    ? "bg-ink text-cream border-ink"
-                    : "bg-white text-ink border-ink/10 hover:border-tangerine"
-                }`}
-              >
-                {formatDate(b.event_date)}
-                <span className="ml-2 text-xs font-bold capitalize opacity-70">{b.status}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
+        <BookingSwitcher
+          bookings={sortedBookings}
+          currentId={booking.id}
+          featuredId={featured?.id ?? null}
+          otherName={otherPartyName}
+        />
       )}
 
-      <div className="bg-white rounded-kephi card-shadow p-5 mb-4 border-l-4 border-tangerine">
+      <div
+        className={`rounded-kephi card-shadow p-5 mb-4 border-l-4 ${
+          currentBooking.proposedDate
+            ? "bg-red-50 border-red-500"
+            : currentBooking.isPast
+            ? "bg-ink/5 border-ink/20 opacity-80"
+            : "bg-white border-tangerine"
+        }`}
+      >
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-bold uppercase tracking-wide text-ink/50">This booking</p>
           <span
@@ -142,7 +184,7 @@ export default async function BookingPage({
               statusStyles[booking.status] ?? "bg-ink/10 text-ink/60"
             }`}
           >
-            {booking.status}
+            {currentBooking.isPast ? "Past" : booking.status}
           </span>
         </div>
         <p className="font-heading font-semibold text-xl text-ink mt-1">
@@ -160,6 +202,23 @@ export default async function BookingPage({
           })}
           {booking.payment_amount ? ` · £${booking.payment_amount} · ${booking.payment_status}` : ""}
         </p>
+        {currentBooking.proposedDate && (
+          <p className="mt-3 font-bold text-red-700 text-sm">
+            New date proposed: {formatDate(currentBooking.proposedDate)} — see below to accept or decline.
+          </p>
+        )}
+        {currentBooking.deletable && (
+          <div className="mt-4 pt-3 border-t border-ink/10">
+            <DeleteBookingButton
+              bookingId={booking.id}
+              otherName={otherPartyName}
+              afterHref={(() => {
+                const next = sortedBookings.find((x) => x.id !== booking.id);
+                return next ? `/bookings/${next.id}` : isParent ? "/my-bookings" : "/dashboard/requests";
+              })()}
+            />
+          </div>
+        )}
       </div>
 
       <BookingOfferPanel
@@ -204,7 +263,11 @@ export default async function BookingPage({
         </div>
       )}
 
-      <MessageThread currentBookingId={booking.id} bookings={threadBookings} />
+      <MessageThread
+        currentBookingId={booking.id}
+        bookings={threadBookings}
+        allBookingIds={allBookingIds}
+      />
 
       {/* Notes and reviews only unlock once a date's actually confirmed —
           stops anyone leaving feedback without a real booking behind it. */}

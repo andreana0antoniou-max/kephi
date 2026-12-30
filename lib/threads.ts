@@ -1,3 +1,21 @@
+/** One booking between a pair, with what the chat and the bookings bar need. */
+export type ThreadBooking = {
+  id: string;
+  created_at: string;
+  event_date: string | null;
+  message: string | null;
+  status: string;
+  parent_id: string;
+  parent_name: string;
+  payment_status: string | null;
+  /** The event day is over. */
+  isPast: boolean;
+  /** This person may delete it (for themselves only). */
+  deletable: boolean;
+  /** A date the OTHER person has proposed that is still waiting for a reply. */
+  proposedDate: string | null;
+};
+
 /**
  * A "chat" in Kephi is one conversation per parent + entertainer pair, no
  * matter how many separate bookings they have made. These helpers group a

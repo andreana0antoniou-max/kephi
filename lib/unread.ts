@@ -11,8 +11,13 @@ export async function getUserBookingIds(
   as: "entertainer" | "parent"
 ): Promise<string[]> {
   const column = as === "entertainer" ? "entertainer_id" : "parent_id";
-  const { data } = await supabase.from("booking_requests").select("id").eq(column, userId);
-  return (data ?? []).map((d) => d.id);
+  const [{ data }, { data: hidden }] = await Promise.all([
+    supabase.from("booking_requests").select("id").eq(column, userId),
+    supabase.from("booking_hidden").select("booking_request_id").eq("user_id", userId),
+  ]);
+  // Bookings the user deleted for themselves never show an unread dot.
+  const hiddenIds = new Set((hidden ?? []).map((h) => h.booking_request_id));
+  return (data ?? []).map((d) => d.id).filter((id) => !hiddenIds.has(id));
 }
 
 /**

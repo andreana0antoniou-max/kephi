@@ -35,6 +35,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: error?.message ?? "Failed to send" }, { status: 400 });
   }
 
+  // If the other person had deleted this booking, a new message brings it
+  // back for them, so nothing said to them is ever lost.
+  unhideForRecipient(bookingRequestId, user.id).catch((err) =>
+    console.error("unhideForRecipient failed:", err)
+  );
+
   // Fire the notification email in the background — never block the
   // response on this, and never let it fail the actual send.
   notifyOtherParty(bookingRequestId, user.id).catch((err) =>
@@ -42,6 +48,24 @@ export async function POST(request: NextRequest) {
   );
 
   return NextResponse.json({ message });
+}
+
+async function unhideForRecipient(bookingRequestId: string, senderId: string) {
+  const admin = createAdminClient();
+
+  const { data: booking } = await admin
+    .from("booking_requests")
+    .select("parent_id, entertainer_id")
+    .eq("id", bookingRequestId)
+    .single();
+  if (!booking) return;
+
+  const recipientId = booking.parent_id === senderId ? booking.entertainer_id : booking.parent_id;
+  await admin
+    .from("booking_hidden")
+    .delete()
+    .eq("booking_request_id", bookingRequestId)
+    .eq("user_id", recipientId);
 }
 
 async function notifyOtherParty(bookingRequestId: string, senderId: string) {

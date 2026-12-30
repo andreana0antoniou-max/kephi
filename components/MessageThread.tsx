@@ -4,21 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Message } from "@/lib/types";
-
-/**
- * One booking request between this parent and this entertainer. A chat
- * covers every booking between the same two people, so the thread gets all
- * of them and shows each as a small card at the point it was sent.
- */
-export type ThreadBooking = {
-  id: string;
-  created_at: string;
-  event_date: string | null;
-  message: string | null;
-  status: string;
-  parent_id: string;
-  parent_name: string;
-};
+import { ThreadBooking } from "@/lib/threads";
 
 type TimelineItem =
   | { kind: "message"; at: string; message: Message }
@@ -30,23 +16,35 @@ function formatEventDate(date: string) {
   return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 }
 
+/**
+ * One chat for every booking between the same parent and entertainer. Each
+ * booking you can still see shows as a card at the point it was sent. Messages
+ * from bookings you've deleted stay in the chat (only the card goes).
+ */
 export default function MessageThread({
   currentBookingId,
   bookings,
+  allBookingIds,
 }: {
   currentBookingId: string;
+  /** Bookings this person can see (cards are drawn for these). */
   bookings: ThreadBooking[];
+  /** Every booking between the pair, including ones this person deleted, so the chat stays complete. */
+  allBookingIds: string[];
 }) {
   const supabase = createClient();
   const [userId, setUserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [flashId, setFlashId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const jumpedRef = useRef(false);
 
   // A stable key for "which bookings are in this chat", so the effect below
   // only re-runs when the set of bookings actually changes.
-  const idsKey = bookings.map((b) => b.id).join(",");
+  const idsKey = allBookingIds.join(",");
 
   useEffect(() => {
     const ids = idsKey.split(",");
@@ -77,6 +75,7 @@ export default function MessageThread({
       .order("created_at", { ascending: true })
       .then(({ data }) => {
         if (data) setMessages(data);
+        setLoaded(true);
       });
 
     const channel = supabase
@@ -109,8 +108,23 @@ export default function MessageThread({
   }, [messages, bookings]);
 
   useEffect(() => {
+    if (!loaded) return;
+
+    // Arrived by clicking a booking at the top: take them to that booking's
+    // card in the chat (once), instead of the bottom.
+    if (!jumpedRef.current && window.location.hash === `#booking-${currentBookingId}`) {
+      jumpedRef.current = true;
+      const el = document.getElementById(`booking-card-${currentBookingId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setFlashId(currentBookingId);
+        setTimeout(() => setFlashId(null), 2200);
+        return;
+      }
+    }
+
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [timeline]);
+  }, [timeline, loaded, currentBookingId]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -135,15 +149,21 @@ export default function MessageThread({
             const b = item.booking;
             const isCurrent = b.id === currentBookingId;
             const fromMe = b.parent_id === userId;
+
+            let box = isCurrent ? "border-tangerine/50 bg-cream/60" : "border-ink/10 bg-cream/60";
+            if (b.isPast) box = "border-ink/10 bg-ink/5 opacity-60";
+            if (b.proposedDate) box = "border-red-300 bg-red-50";
+            const flash = flashId === b.id ? "ring-4 ring-tangerine/40" : "";
+
             return (
               <div key={`booking-${b.id}`} className="flex justify-center">
                 <div
-                  className={`w-full max-w-[85%] rounded-2xl border px-4 py-3 text-sm bg-cream/60 ${
-                    isCurrent ? "border-tangerine/50" : "border-ink/10"
-                  }`}
+                  id={`booking-card-${b.id}`}
+                  className={`w-full max-w-[85%] rounded-2xl border px-4 py-3 text-sm transition-shadow ${box} ${flash}`}
                 >
                   <p className="text-[11px] font-bold uppercase tracking-wide text-ink/50">
                     {fromMe ? "You sent a booking request" : `${b.parent_name} sent a booking request`}
+                    {b.isPast ? " · past" : ""}
                   </p>
                   <p className="font-semibold text-ink mt-1">
                     {b.event_date
@@ -153,6 +173,11 @@ export default function MessageThread({
                   {b.message && (
                     <p className="text-ink/80 mt-1 whitespace-pre-line">{b.message}</p>
                   )}
+                  {b.proposedDate && (
+                    <p className="mt-2 font-bold text-red-700">
+                      New date proposed: {formatEventDate(b.proposedDate)} — waiting for your reply
+                    </p>
+                  )}
                   <div className="flex items-center justify-between mt-2">
                     <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-teal/10 text-teal capitalize">
                       {b.status}
@@ -161,7 +186,7 @@ export default function MessageThread({
                       <span className="text-xs text-tangerine font-semibold">This booking</span>
                     ) : (
                       <Link
-                        href={`/bookings/${b.id}`}
+                        href={`/bookings/${b.id}#booking-${b.id}`}
                         className="text-xs text-tangerine font-semibold hover:underline"
                       >
                         Open this booking &rarr;
@@ -199,7 +224,7 @@ export default function MessageThread({
             </div>
           );
         })}
-        {messages.length === 0 && (
+        {messages.length === 0 && loaded && (
           <p className="text-ink/50 text-sm text-center mt-4">
             No messages yet — say hello!
           </p>

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getUnreadBookingIds } from "@/lib/unread";
 import { BookingRequest } from "@/lib/types";
 import { groupByCounterpart } from "@/lib/threads";
+import { getHiddenBookingIds } from "@/lib/bookingRules";
 
 export default async function RequestsPage() {
   const supabase = await createClient();
@@ -19,14 +20,18 @@ export default async function RequestsPage() {
     .eq("entertainer_id", user.id)
     .order("created_at", { ascending: false });
 
+  // Requests this entertainer deleted for themselves don't show up here.
+  const hidden = await getHiddenBookingIds(supabase, user.id);
+  const visibleRequests = (requests ?? []).filter((r) => !hidden.has(r.id));
+
   const unread = await getUnreadBookingIds(
     supabase,
     user.id,
-    (requests ?? []).map((r) => r.id)
+    visibleRequests.map((r) => r.id)
   );
 
   // One row per parent, however many requests they have sent you.
-  const groups = groupByCounterpart((requests ?? []) as BookingRequest[], "parent_id");
+  const groups = groupByCounterpart(visibleRequests as BookingRequest[], "parent_id");
 
   return (
     <div className="max-w-2xl mx-auto px-5 py-12">

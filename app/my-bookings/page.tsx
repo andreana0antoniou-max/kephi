@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { getUnreadBookingIds } from "@/lib/unread";
 import { groupByCounterpart } from "@/lib/threads";
+import { getHiddenBookingIds } from "@/lib/bookingRules";
 
 export default async function MyBookingsPage() {
   const supabase = await createClient();
@@ -19,14 +20,18 @@ export default async function MyBookingsPage() {
     .eq("parent_id", user.id)
     .order("created_at", { ascending: false });
 
+  // Bookings this parent deleted for themselves don't show up here.
+  const hidden = await getHiddenBookingIds(supabase, user.id);
+  const visibleBookings = (bookings ?? []).filter((b) => !hidden.has(b.id));
+
   const unread = await getUnreadBookingIds(
     supabase,
     user.id,
-    (bookings ?? []).map((b) => b.id)
+    visibleBookings.map((b) => b.id)
   );
 
   // One row per entertainer, however many times you've booked them.
-  const groups = groupByCounterpart(bookings ?? [], "entertainer_id");
+  const groups = groupByCounterpart(visibleBookings, "entertainer_id");
 
   return (
     <div className="max-w-2xl mx-auto px-5 py-12">

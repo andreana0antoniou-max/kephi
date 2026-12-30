@@ -16,17 +16,15 @@ Colours: Tangerine #F26B3A, Teal #1F9E8F, Plum #8E4585, Gold #E0A93B, Ink #26213
 - Env vars live in Vercel (Production) and in `.env.local` locally: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, ADMIN_EMAIL. A changed env var only takes effect on a NEW deployment (a git push), not a redeploy of old source.
 - Stripe webhook: https://kephi.uk/api/webhooks/stripe, event checkout.session.completed.
 
-## Branch workflow (always)
-- Never work directly on `main`. For every change, create a branch first (`git checkout -b short-descriptive-name`), commit there, and push the branch (`git push -u origin <branch>`).
-- Then Andreana opens a Pull Request on GitHub. Vercel builds a preview of the branch; she tests it on the preview link, and only then clicks "Merge pull request". Merging into `main` is what updates kephi.uk.
-- After a merge: `git checkout main`, `git pull`, and delete the old branch.
-- Preview deployments use the same Supabase database as the live site, and the Stripe webhook only points at kephi.uk, so payment confirmation can only be fully tested on the live site.
+## Branches
+- Andreana has chosen to work directly on `main` (no branches or pull requests) to keep things simple. Do not create branches unless she asks. She can ask for one later for a big or risky change.
+- Because every push to `main` goes live on kephi.uk, always run `npx tsc --noEmit` and `npm run build` first and show her `git status` before she commits.
 
 ## Hard rules
 - NEVER open, print, quote or commit `.env.local` or any secret. Never paste key values into chat or code. If a secret is needed, name the variable only.
 - Do not commit or push unless Andreana asks. Before any commit, show `git status` / the diff summary in plain language.
 - Never delete files, run destructive git commands (reset --hard, clean, force push) or change the database without explaining and getting a yes.
-- Database changes are SQL migration files in `supabase/` (`migration_00X_*.sql`, 002-008 applied; `schema.sql` is the base). Andreana pastes them into the Supabase SQL editor by hand, so write a NEW numbered file, make it safe to re-run, and tell her to run it before the code that needs it is pushed.
+- Database changes are SQL migration files in `supabase/` (`migration_00X_*.sql`, 002-008 applied, 009 (per-person booking delete, booking_hidden) added Dec 2026 and must be run in Supabase before its code works; `schema.sql` is the base). Andreana pastes them into the Supabase SQL editor by hand, so write a NEW numbered file, make it safe to re-run, and tell her to run it before the code that needs it is pushed.
 - Check work before saying it is done: `npx tsc --noEmit` then `npm run build`.
 
 ## How the app works
@@ -35,6 +33,7 @@ Colours: Tangerine #F26B3A, Teal #1F9E8F, Plum #8E4585, Gold #E0A93B, Ink #26213
 - Unread dots: `lib/unread.ts` (per booking; a list row is unread if any booking in the pair is). Opening a chat marks all the pair's bookings read (`message_reads`).
 - Emails via `lib/email.ts`; throttled via `notification_log` (`lib/notificationThrottle.ts`: 5 min per chat for messages, 30 min per liker for likes). Per-user opt-outs are `notify_*` flags in user_metadata.
 - Payments: Stripe Checkout in GBP. Kephi holds the money and pays the entertainer out manually (admin "mark paid out"). Webhook sets `payment_status='paid'` from `session.metadata.booking_request_id`. Test card 4242 4242 4242 4242.
+- Bookings bar (`components/BookingSwitcher.tsx`): collapsed shows the soonest upcoming booking (else the most recently passed) plus the one you're on; clicking one opens it and jumps to its card in the chat. Past-date bookings are greyed; a date proposed by the other person shows red on the button and the chat card. Each person can delete a booking just for themselves (after the date passes, or if it has no date / was declined; never while paid/pending) via `/api/bookings/hide` -> `booking_hidden`; the other person still sees it and chat messages stay. A new message from the other person un-hides it.
 - Reviews exist for parent -> entertainer after a booked event.
 
 ## Test accounts (all test data, delete before launch)
